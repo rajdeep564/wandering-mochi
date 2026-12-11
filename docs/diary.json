@@ -1,20 +1,30 @@
 {
-  "updatedAt": "2026-12-10T22:50:52.972Z",
+  "updatedAt": "2026-12-11T23:35:17.444Z",
   "sites": {
     "rajdeep.is-a.dev": {
-      "visits": 38,
+      "visits": 39,
       "firstVisit": "2026-11-02T12:21:40.016Z",
-      "lastVisit": "2026-12-10T22:50:52.972Z",
+      "lastVisit": "2026-12-11T23:35:17.444Z",
       "foundVia": null,
       "paws": 5,
-      "review": "Warm, sunny, and nobody moved me off the keyboard.",
+      "review": "So fast I had no time to stretch.",
       "souvenir": {
-        "emoji": "🪶",
-        "name": "a feather"
+        "emoji": "🌰",
+        "name": "an acorn"
       }
     }
   },
   "stops": [
+    {
+      "host": "rajdeep.is-a.dev",
+      "at": "2026-12-11T23:35:17.444Z",
+      "paws": 5,
+      "review": "So fast I had no time to stretch.",
+      "souvenir": {
+        "emoji": "🌰",
+        "name": "an acorn"
+      }
+    },
     {
       "host": "rajdeep.is-a.dev",
       "at": "2026-12-10T22:50:52.972Z",
