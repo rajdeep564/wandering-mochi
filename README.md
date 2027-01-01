@@ -22,7 +22,7 @@ useEffect(() => adoptMochi(), []);
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| The cat | `src/cat.js` | No dependencies. Pet, feed, play, sit and hide. Builds to `dist/` and `docs/mochi.js`. |
+| The cat | `src/cat.js`, `src/play.js` | No dependencies. Pet, feed, play, sit and hide. Builds to `dist/` and `docs/mochi.js`. |
 | The crawler | `crawler/` | MochiBot. Visits guests, leaves reviews and finds invited neighbours. |
 | The diary | `docs/index.html` | A static site: her sunny room (`room.js`), her souvenirs and how to adopt her (`site.js`). |
 | Badges | `docs/badges/` | One live SVG card per visited site. |

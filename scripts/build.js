@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sprite = await readFile(join(root, "docs", "oneko.gif"));
 const spriteUrl = `data:image/gif;base64,${sprite.toString("base64")}`;
-const source = (await readFile(join(root, "src", "cat.js"), "utf8")).replace("__SPRITE_URL__", spriteUrl);
+const play = (await readFile(join(root, "src", "play.js"), "utf8")).replace("export function", "function");
+// One file to ship: the ball game takes the place of its import line.
+const source = (await readFile(join(root, "src", "cat.js"), "utf8"))
+  .replace('import { createBallGame } from "./play.js";\n', () => play)
+  .replace("__SPRITE_URL__", spriteUrl);
 
 await mkdir(join(root, "dist"), { recursive: true });
 await writeFile(join(root, "dist", "index.js"), source);

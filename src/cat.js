@@ -1,6 +1,8 @@
 // Wandering Mochi: https://github.com/rajdeep564/wandering-mochi (MIT License)
 // Movement and sprites adapted from oneko.js (https://github.com/adryd325/oneko.js),
 // MIT License, Copyright (c) 2022 adryd.
+import { createBallGame } from "./play.js";
+
 const SPRITE_URL = "__SPRITE_URL__";
 const HOME_URL = "https://mochi.is-a.bot/";
 
@@ -26,31 +28,12 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
   const PLAY_THROWS = 4;
   const EAT_MS = 2200;
   const MOUTH_OFFSET = 3;
-  const BALL_SIZE = 18;
-  const BALL_RADIUS = BALL_SIZE / 2;
-  const BALL_REACH = 22;
-  const BATS_PER_THROW = 2;
-  const BAT_MS = 550;
-  const NOTICE_MS = 350;
-  const GRAVITY = 1500;
-  const BOUNCE = 0.62;
-  const BOUNCE_GRIP = 0.86;
-  const MIN_BOUNCE_SPEED = 70;
-  const ROLL_FRICTION = 2.6;
-  const AIR_DRAG = 0.15;
-  const WALL_BOUNCE = 0.6;
-  const THROW_LIFT = 430;
-  const THROW_SECONDS = 1.15;
-  const MAX_STEP_SECONDS = 0.033;
+  const MAX_STEP_SECONDS = 0.05;
   const CONTROLS = "a, button, input, textarea, select, label, summary, [role='button'], [contenteditable='true']";
 
   const SPRITES = {
     idle: [[-3, -3]],
     eating: [[-3, -2], [-3, -3]],
-    batN: [[0, 0], [0, -1]],
-    batE: [[-2, -2], [-2, -3]],
-    batS: [[-7, -1], [-6, -2]],
-    batW: [[-4, 0], [-4, -1]],
     alert: [[-7, -3]],
     scratchSelf: [[-5, 0], [-6, 0], [-7, 0]],
     tired: [[-3, -2]],
@@ -63,6 +46,12 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
     SW: [[-5, -3], [-6, -1]],
     W: [[-4, -2], [-4, -3]],
     NW: [[-1, 0], [-1, -1]],
+    crouchE: [[-5, -2]],
+    crouchW: [[-6, -1]],
+    pounceE: [[-5, -1]],
+    pounceW: [[-5, -3]],
+    leapE: [[0, -2]],
+    leapW: [[-1, 0]],
   };
 
   const SHY_THOUGHTS = ["Psst... touch me!", "Hello? Click me!", "Over here! I'm friendly."];
@@ -124,18 +113,6 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
     }
     .layer { position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; pointer-events: none; }
     .food { position: absolute; left: 0; top: 0; font-size: 13px; line-height: 1; animation: eat ${EAT_MS}ms steps(5, end) forwards; }
-    .ball-spot { position: absolute; left: 0; top: 0; width: ${BALL_SIZE}px; height: ${BALL_SIZE}px; }
-    .ball-shadow { position: absolute; left: 2px; right: 2px; bottom: -4px; height: 4px; border-radius: 50%; background: rgb(0 0 0 / 0.28); }
-    .ball-hop { position: absolute; inset: 0; transform-origin: 50% 100%; }
-    .ball-hop::after {
-      content: ""; position: absolute; inset: 0; border-radius: 50%;
-      background: radial-gradient(circle at 32% 26%, rgb(255 255 255 / 0.85), transparent 32%);
-      box-shadow: inset -2px -3px 4px rgb(0 0 0 / 0.25);
-    }
-    .ball-skin {
-      position: absolute; inset: 0; border-radius: 50%;
-      background: conic-gradient(#ff5a5f 0 60deg, #ffd23f 0 120deg, #fff 0 180deg, #2ec4b6 0 240deg, #4d7cfe 0 300deg, #ff9f1c 0);
-    }
     .heart { position: absolute; color: #ef4444; font-size: 15px; animation: float 1s ease-out forwards; }
     @keyframes float { to { transform: translateY(-48px) scale(1.2); opacity: 0; } }
     @keyframes eat { to { transform: var(--food-at) scale(0.15); opacity: 0.4; } }
@@ -235,6 +212,7 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
   let idleAnimationFrame = 0;
   let lastPointerAt = -Infinity;
   let lastPointerType = "mouse";
+  let lastPointer = null;
   let lastFrameAt = 0;
   let lastPhotoAt = performance.now();
   let nextThoughtAt = performance.now() + THOUGHT_INTERVAL_MS;
@@ -249,10 +227,7 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
   let introTimer;
   let animationId = 0;
   let food = null;
-  let ball = null;
-  let body = null;
   let lastStepAt = 0;
-  let batsLeft = 0;
   const listeners = new AbortController();
   const { signal } = listeners;
 
@@ -320,79 +295,16 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
     layer.append(food);
   }
 
-  function drawBall() {
-    const { x: ballX, y: ballY, z, spin, squash } = body;
-    const [shadow, hop] = ball.children;
-    ball.style.transform = `translate(${ballX - BALL_RADIUS}px, ${ballY - BALL_RADIUS}px)`;
-    hop.style.transform = `translateY(${-z}px) scale(${1 + squash}, ${1 - squash})`;
-    hop.firstElementChild.style.transform = `rotate(${spin}rad)`;
-    shadow.style.transform = `scale(${1 - Math.min(z / 140, 0.6)})`;
-    shadow.style.opacity = String(1 - Math.min(z / 200, 0.65));
-  }
-
-  function bounceOffWalls() {
-    const maxX = window.innerWidth - BALL_RADIUS;
-    const maxY = window.innerHeight - BALL_RADIUS;
-    if (body.x < BALL_RADIUS || body.x > maxX) {
-      body.x = Math.min(Math.max(BALL_RADIUS, body.x), maxX);
-      body.vx *= -WALL_BOUNCE;
-    }
-    if (body.y < BALL_RADIUS || body.y > maxY) {
-      body.y = Math.min(Math.max(BALL_RADIUS, body.y), maxY);
-      body.vy *= -WALL_BOUNCE;
-    }
-  }
-
-  // x and y are the ground, and z is the height above it.
-  function stepBall(seconds) {
-    body.vz -= GRAVITY * seconds;
-    body.z += body.vz * seconds;
-    if (body.z <= 0) {
-      body.z = 0;
-      if (body.vz < -MIN_BOUNCE_SPEED) {
-        body.squash = Math.min(0.32, -body.vz / 1400);
-        body.vz *= -BOUNCE;
-        body.vx *= BOUNCE_GRIP;
-        body.vy *= BOUNCE_GRIP;
-      } else {
-        body.vz = 0;
-      }
-    }
-    const drag = Math.exp(-(body.z === 0 ? ROLL_FRICTION : AIR_DRAG) * seconds);
-    body.vx *= drag;
-    body.vy *= drag;
-    body.x += body.vx * seconds;
-    body.y += body.vy * seconds;
-    bounceOffWalls();
-    const speed = Math.hypot(body.vx, body.vy);
-    body.spin += (Math.sign(body.vx) || 1) * (speed * seconds) / BALL_RADIUS;
-    body.squash *= Math.exp(-14 * seconds);
-  }
-
-  function showBall(ballX, ballY) {
-    if (!ball) {
-      ball = document.createElement("div");
-      ball.className = "ball-spot";
-      ball.innerHTML = `<div class="ball-shadow"></div><div class="ball-hop"><div class="ball-skin"></div></div>`;
-      layer.append(ball);
-    }
-    body = { x: ballX, y: ballY, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, squash: 0 };
-    drawBall();
-  }
-
-  function clearBall() {
-    ball?.remove();
-    ball = null;
-  }
-
-  function setSprite(name, frame) {
+  // gap moves her down by the empty rows under her feet.
+  function setSprite(name, frame, gap = 0) {
     const sprites = SPRITES[name];
     const [spriteX, spriteY] = sprites[frame % sprites.length];
     sprite.style.backgroundPosition = `${spriteX * 32}px ${spriteY * 32}px`;
+    sprite.style.transform = gap ? `translateY(${gap}px)` : "";
   }
 
-  function placePet() {
-    button.style.transform = `translate(${x - 22}px, ${y - 22}px)`;
+  function placePet(lift = 0) {
+    button.style.transform = `translate(${x - 22}px, ${y - 22 - lift}px)`;
   }
 
   function placePanel() {
@@ -415,80 +327,42 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
     button.setAttribute("aria-expanded", "false");
   }
 
+  const game = createBallGame(layer, {
+    place(nextX, nextY, lift) {
+      x = nextX;
+      y = nextY;
+      placePet(lift);
+    },
+    show: setSprite,
+    callSpot: () => (lastPointerType === "touch" ? null : lastPointer),
+    grabbed: () => say("Mine.", 1500),
+    caught() {
+      throwsLeft -= 1;
+      if (throwsLeft > 0) return;
+      endPlay();
+      pose = { name: "scratchSelf", until: performance.now() + 1500 };
+      addLove(3);
+      spawnHearts(5);
+      say("That was so fun!");
+    },
+    brought() {
+      playDeadline = performance.now() + PLAY_TIMEOUT_MS;
+      say("Throw again!");
+    },
+  });
+
   function endPlay() {
     throwsLeft = 0;
     goal = null;
-    clearBall();
-  }
-
-  function finishThrow(now) {
-    throwsLeft -= 1;
-    playDeadline = now + PLAY_TIMEOUT_MS;
-    if (throwsLeft > 0) {
-      say("Got it! Throw again!");
-      return;
-    }
-    endPlay();
-    pose = { name: "scratchSelf", until: now + 1500 };
-    addLove(3);
-    spawnHearts(5);
-    say("That was so fun!");
-  }
-
-  // She stops at the ball's edge so she stays in front of it, not under it.
-  function aimAtBall() {
-    const distance = Math.hypot(x - body.x, y - body.y) || 1;
-    goal.x = clampX(body.x + ((x - body.x) / distance) * BALL_REACH);
-    goal.y = clampY(body.y + ((y - body.y) / distance) * BALL_REACH);
-  }
-
-  function chaseBall() {
-    goal = { x, y, track: aimAtBall, onArrive: batBall };
-    aimAtBall();
-  }
-
-  function hitBall() {
-    const angle = Math.atan2(body.y - y, body.x - x) + (Math.random() - 0.5);
-    const speed = 190 + Math.random() * 120;
-    body.vx = Math.cos(angle) * speed;
-    body.vy = Math.sin(angle) * speed;
-    body.vz = 170 + Math.random() * 110;
-  }
-
-  function batBall(now) {
-    const toBallX = body.x - x;
-    const toBallY = body.y - y;
-    const name = Math.abs(toBallX) > Math.abs(toBallY)
-      ? toBallX > 0 ? "batE" : "batW"
-      : toBallY > 0 ? "batS" : "batN";
-    playDeadline = now + PLAY_TIMEOUT_MS;
-    pose = {
-      name,
-      until: now + BAT_MS,
-      onEnd: () => {
-        const canReach = Math.hypot(body.x - x, body.y - y) < BALL_REACH * 2;
-        if (!canReach) {
-          chaseBall();
-        } else if (batsLeft > 0) {
-          batsLeft -= 1;
-          hitBall();
-          chaseBall();
-        } else {
-          finishThrow(performance.now());
-        }
-      },
-    };
+    game.stop();
+    targetX = x;
+    targetY = y;
   }
 
   function throwBall(nextX, nextY) {
-    body.vx = (nextX - body.x) / THROW_SECONDS;
-    body.vy = (nextY - body.y) / THROW_SECONDS;
-    body.vz = THROW_LIFT;
-    const now = performance.now();
-    playDeadline = now + PLAY_TIMEOUT_MS;
-    batsLeft = BATS_PER_THROW;
-    pose = { name: "alert", until: now + NOTICE_MS, onEnd: chaseBall };
-    goal = null;
+    playDeadline = performance.now() + PLAY_TIMEOUT_MS;
+    say("");
+    game.throwTo(nextX, nextY);
   }
 
   function visitPhoto(now) {
@@ -538,7 +412,9 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
       closeMenu();
       throwsLeft = PLAY_THROWS;
       playDeadline = performance.now() + PLAY_TIMEOUT_MS;
-      showBall(clampX(x + 56), clampY(y));
+      pose = null;
+      goal = null;
+      game.start(clampX(x), clampY(y));
       say("Click an empty spot to throw my ball!", 5000);
     },
     toggleSit() {
@@ -629,26 +505,25 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
       if (isInviting) setInviting(false);
     }
 
-    const playing = throwsLeft > 0;
-    if (playing && now > playDeadline) {
+    if (game.active) {
+      if (now < playDeadline) return;
       endPlay();
       say("Maybe later then...");
     }
-    if (currentMode === "sitting" && !goal && throwsLeft === 0) {
+    if (currentMode === "sitting" && !goal) {
       idle();
       return;
     }
-    if (!goal && !playing && now > nextThoughtAt) {
+    if (!goal && now > nextThoughtAt) {
       nextThoughtAt = now + THOUGHT_INTERVAL_MS;
       say(pick(touched ? THOUGHTS : SHY_THOUGHTS));
     }
 
     const pointerActive = now - lastPointerAt < POINTER_IDLE_MS;
     if (goal) {
-      goal.track?.();
       targetX = goal.x;
       targetY = goal.y;
-    } else if (!pointerActive && !playing && idleAnimation === null && idleTime > WANDER_REST_FRAMES) {
+    } else if (!pointerActive && idleAnimation === null && idleTime > WANDER_REST_FRAMES) {
       const wantsPhoto = now - lastPhotoAt > PHOTO_COOLDOWN_MS && Math.random() < 0.25;
       if (!wantsPhoto || !visitPhoto(now)) {
         targetX = 16 + Math.random() * (window.innerWidth - 32);
@@ -693,10 +568,7 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
   }
 
   function onAnimationFrame(now) {
-    if (ball) {
-      stepBall(Math.min((now - lastStepAt) / 1000, MAX_STEP_SECONDS));
-      drawBall();
-    }
+    game.step(Math.min((now - lastStepAt) / 1000, MAX_STEP_SECONDS));
     lastStepAt = now;
     if (now - lastFrameAt > FRAME_MS) {
       lastFrameAt = now;
@@ -734,7 +606,9 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
   document.addEventListener(
     "pointermove",
     (event) => {
-      if (event.pointerType !== "touch") followPointer(event);
+      if (event.pointerType === "touch") return;
+      lastPointer = { x: event.clientX, y: event.clientY };
+      followPointer(event);
     },
     { signal },
   );
@@ -800,7 +674,7 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
       const response = await fetch(`${home}diary.json`);
       const { stops } = await response.json();
       const line = homecomingLine(stops);
-      if (line && currentMode !== "hidden") say(line, 7000);
+      if (line && currentMode !== "hidden" && !game.active) say(line, 7000);
     } catch {
       // Without the diary she simply has no travel stories today.
     }
