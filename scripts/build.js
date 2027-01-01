@@ -5,11 +5,21 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const sprite = await readFile(join(root, "docs", "oneko.gif"));
 const spriteUrl = `data:image/gif;base64,${sprite.toString("base64")}`;
-const play = (await readFile(join(root, "src", "play.js"), "utf8")).replace("export function", "function");
+// Git may check files out with Windows line endings, so settle on one kind first.
+const readSource = async (name) => (await readFile(join(root, "src", name), "utf8")).replaceAll("\r\n", "\n");
+
+function swap(text, from, to) {
+  if (!text.includes(from)) throw new Error(`The build expected to find ${from.trim()}`);
+  return text.replace(from, () => to);
+}
+
 // One file to ship: the ball game takes the place of its import line.
-const source = (await readFile(join(root, "src", "cat.js"), "utf8"))
-  .replace('import { createBallGame } from "./play.js";\n', () => play)
-  .replace("__SPRITE_URL__", spriteUrl);
+const play = swap(await readSource("play.js"), "export function", "function");
+const source = swap(
+  swap(await readSource("cat.js"), 'import { createBallGame } from "./play.js";\n', play),
+  "__SPRITE_URL__",
+  spriteUrl,
+);
 
 await mkdir(join(root, "dist"), { recursive: true });
 await writeFile(join(root, "dist", "index.js"), source);

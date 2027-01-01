@@ -7,15 +7,22 @@
 const BALL_RADIUS = 7;
 const CAT_HALF = 16;
 const GRAVITY = 1500;
-const BOUNCE = 0.62;
-const BOUNCE_GRIP = 0.7;
-const ROLL_DRAG = 2.2;
+const BOUNCE = 0.6;
+const BOUNCE_GRIP = 0.8;
+const ROLL_DRAG = 1.5;
 const STEP_SECONDS = 1 / 120;
-const HITS_BEFORE_CATCH = 3;
-const LONGEST_CHASE = 9;
-const POUNCE_SECONDS = 0.28;
+const LONGEST_CHASE = 14;
+const POUNCE_SECONDS = 0.3;
+// How she moves, in pixels and seconds. She is 32 pixels long, so this is a quick run, not a blur.
+const TOP_SPEED = 185;
+const TROT_SPEED = 115;
+const SPEED_UP = 420;
+const SLOW_DOWN = 560;
+const STRIDE = 17;
+const FASTEST_JUMP = 250;
+const PUSH_OFF = 150;
 const HIGHEST_JUMP = 20;
-const STRONGEST_LEAP = 290;
+const STRONGEST_LEAP = 270;
 const COME_CLOSE = 48;
 
 // Empty rows under her feet in each drawing, so she always stands on the floor.
@@ -55,18 +62,18 @@ function drawBallPixels() {
 // host.place(x, y, lift) moves her, host.show(name, step, gap) draws her, host.callSpot() is where to bring the ball.
 // host.grabbed(), host.caught() and host.brought() tell the page how the game is going.
 function createBallGame(layer, host) {
-  const cat = { x: 0, ground: 0, z: 0, vx: 0, vg: 0, vz: 0, facing: "E", jump: null, clock: 0 };
-  const ball = { x: 0, ground: 0, z: 0, vx: 0, vg: 0, vz: 0, spin: 0, squash: 0, held: false };
+  const cat = { x: 0, ground: 0, z: 0, vx: 0, vg: 0, vz: 0, facing: "E", direction: "E", turning: 0, stride: 0, jump: null, clock: 0 };
+  const ball = { x: 0, ground: 0, z: 0, vx: 0, vg: 0, vz: 0, spin: 0, spinning: 0, squash: 0, held: false };
   let stage = null;
   let stageLeft = 0;
-  let hits = 0;
+  let hitsLeft = 0;
   let chasedFor = 0;
   let unstepped = 0;
+  let wiggle = 0;
   let thrownFrom = null;
   let nodes = null;
 
   const ballMiddle = () => ball.z + BALL_RADIUS;
-  const runSpeed = () => clamp(window.innerWidth * 0.24, 230, 360);
   const sideName = (side) => (side > 0 ? "E" : "W");
   const insideX = (x) => clamp(x, CAT_HALF, window.innerWidth - CAT_HALF);
   const insideGround = (ground) => clamp(ground, CAT_HALF * 2, window.innerHeight - 2);
@@ -76,7 +83,7 @@ function createBallGame(layer, host) {
     stageLeft = seconds;
   }
 
-  const show = (name, rate = 10) => host.show(name, Math.floor(cat.clock * rate), GAP_UNDER_FEET[name] ?? 3);
+  const pose = (name, rate = 10) => host.show(name, Math.floor(cat.clock * rate), GAP_UNDER_FEET[name] ?? 3);
 
   function shadow(width) {
     const node = document.createElement("div");
@@ -86,13 +93,18 @@ function createBallGame(layer, host) {
 
   function draw() {
     const { catShadow, ballShadow, ballNode, mark } = nodes;
-    host.place(cat.x, cat.ground - CAT_HALF, cat.z);
+    host.place(cat.x + wiggle, cat.ground - CAT_HALF, cat.z);
     catShadow.style.opacity = cat.z > 0 ? 1 : 0;
     catShadow.style.transform = `translate(${cat.x - 11}px, ${cat.ground - 3}px) scale(${1 - Math.min(cat.z / 60, 0.4)})`;
     ballShadow.style.transform = `translate(${ball.x - 6}px, ${ball.ground - 3}px) scale(${1 - Math.min(ball.z / 140, 0.6)})`;
     ballNode.style.transform = `translate(${Math.round(ball.x - BALL_RADIUS)}px, ${Math.round(ball.ground - ball.z - BALL_RADIUS * 2)}px) scale(${1 + ball.squash * 0.6}, ${1 - ball.squash})`;
     mark.setAttribute("x", Math.round(5.5 + 3 * Math.cos(ball.spin)));
     mark.setAttribute("y", Math.round(5.5 + 3 * Math.sin(ball.spin)));
+  }
+
+  // The floor sets the spin. In the air the ball keeps the spin it left with.
+  function gripFloor() {
+    ball.spinning = ((Math.sign(ball.vx) || 1) * Math.hypot(ball.vx, ball.vg)) / (BALL_RADIUS * 2);
   }
 
   function moveBall(seconds) {
@@ -103,16 +115,18 @@ function createBallGame(layer, host) {
       ball.z += ball.vz * seconds;
       if (ball.z <= 0) {
         ball.z = 0;
-        ball.squash = clamp(-ball.vz / 1500, 0, 0.3);
+        ball.squash = clamp(-ball.vz / 1800, 0, 0.25);
         ball.vz = ball.vz < -70 ? -ball.vz * BOUNCE : 0;
         ball.vx *= BOUNCE_GRIP;
         ball.vg *= BOUNCE_GRIP;
+        gripFloor();
       }
     } else {
       const drag = Math.exp(-ROLL_DRAG * seconds);
       ball.vx *= drag;
       ball.vg *= drag;
       if (Math.hypot(ball.vx, ball.vg) < 4) ball.vx = ball.vg = 0;
+      gripFloor();
     }
     ball.x += ball.vx * seconds;
     ball.ground += ball.vg * seconds;
@@ -125,8 +139,24 @@ function createBallGame(layer, host) {
       ball.ground = insideGround(ball.ground);
       ball.vg *= -0.65;
     }
-    const speed = Math.hypot(ball.vx, ball.vg);
-    ball.spin += ((Math.sign(ball.vx) || 1) * speed * seconds) / BALL_RADIUS;
+    ball.spin += ball.spinning * seconds;
+  }
+
+  // How far a throw goes for every pixel per second it starts with, bounces and roll included.
+  function rollOut(z, lift) {
+    let distance = 0;
+    let speed = 1;
+    let vz = lift;
+    let height = z;
+    while (true) {
+      const seconds = (vz + Math.sqrt(vz * vz + 2 * GRAVITY * height)) / GRAVITY;
+      distance += speed * seconds;
+      speed *= BOUNCE_GRIP;
+      const impact = GRAVITY * seconds - vz;
+      if (impact <= 70) return distance + speed / ROLL_DRAG;
+      vz = impact * BOUNCE;
+      height = 0;
+    }
   }
 
   // Where the ball will be after some seconds, if nothing stops it.
@@ -170,7 +200,8 @@ function createBallGame(layer, host) {
     for (let seconds = 0.14; seconds < 0.38; seconds += 0.03) {
       const jump = jumpAt(ballAfter(seconds).middle > 25 ? "leap" : "pounce", seconds);
       const canReach = jump.middle > BALL_RADIUS && jump.z < HIGHEST_JUMP && jump.vz < STRONGEST_LEAP;
-      if (canReach && Math.hypot(jump.vx, jump.vg) < runSpeed() * 1.7) return jump;
+      const canPushOff = Math.hypot(jump.vx - cat.vx, jump.vg - cat.vg) < PUSH_OFF;
+      if (canReach && canPushOff && Math.hypot(jump.vx, jump.vg) < FASTEST_JUMP) return jump;
     }
     return null;
   }
@@ -178,8 +209,8 @@ function createBallGame(layer, host) {
   function hitBall() {
     const { jump } = cat;
     jump.hit = true;
-    hits += 1;
-    if (jump.kind === "pounce" && (hits > HITS_BEFORE_CATCH || chasedFor > LONGEST_CHASE)) {
+    hitsLeft -= 1;
+    if (jump.kind === "pounce" && (hitsLeft < 0 || chasedFor > LONGEST_CHASE)) {
       jump.caught = true;
       ball.held = true;
       ball.vx = ball.vg = ball.vz = 0;
@@ -189,9 +220,12 @@ function createBallGame(layer, host) {
     const space = jump.side > 0 ? window.innerWidth - ball.x : ball.x;
     const blocked = space < 90;
     const upDown = ball.ground < 110 ? 1 : ball.ground > window.innerHeight - 80 ? -1 : Math.random() < 0.5 ? -1 : 1;
-    ball.vx = (blocked ? -0.6 : 1) * jump.side * (150 + Math.random() * 110);
-    ball.vg = upDown * (20 + Math.random() * 90);
-    ball.vz = blocked ? 330 : jump.kind === "leap" ? 130 : [170, 330, 110][hits % 3];
+    // A paw is light: the ball takes some of her speed and a small tap, so it stays within reach.
+    const push = 55 + Math.abs(cat.vx) * 0.35 + Math.random() * 55;
+    ball.vx = (blocked ? -0.8 : 1) * jump.side * push;
+    ball.vg = upDown * (8 + Math.random() * 45);
+    ball.vz = blocked ? 300 : jump.kind === "leap" ? 90 : 90 + Math.random() * 150;
+    gripFloor();
   }
 
   function flyCat(seconds) {
@@ -216,21 +250,53 @@ function createBallGame(layer, host) {
     cat.jump = null;
     if (jump.caught) {
       ball.z = 0;
-      setStage("hold", 0.8);
+      setStage("hold", 1);
       host.grabbed();
-    } else setStage("land", 0.12);
+    } else setStage("land", 0.2);
   }
 
+  // She has weight: her speed changes a little at a time, so she leans into turns and runs out of a stop.
+  function steer(wantX, wantG, seconds) {
+    const dx = wantX - cat.vx;
+    const dg = wantG - cat.vg;
+    const change = Math.hypot(dx, dg);
+    const isSlowing = Math.hypot(wantX, wantG) < Math.hypot(cat.vx, cat.vg);
+    const most = (isSlowing ? SLOW_DOWN : SPEED_UP) * seconds;
+    const part = change > most ? most / change : 1;
+    cat.vx += dx * part;
+    cat.vg += dg * part;
+    cat.x = insideX(cat.x + cat.vx * seconds);
+    cat.ground = insideGround(cat.ground + cat.vg * seconds);
+  }
+
+  // Her legs move as far as she does, so her paws don't slide.
+  function showRun(seconds) {
+    const speed = Math.hypot(cat.vx, cat.vg);
+    cat.stride += (speed * seconds) / STRIDE;
+    // At a creep she keeps facing the same side instead of spinning on the spot.
+    const direction = speed > 35 ? directionOf(cat.vx, cat.vg) : cat.facing;
+    cat.turning = direction === cat.direction ? 0 : cat.turning + seconds;
+    if (cat.turning > 0.07) {
+      cat.direction = direction;
+      cat.turning = 0;
+    }
+    if (Math.abs(cat.vx) > 20) cat.facing = sideName(cat.vx);
+    host.show(cat.direction, Math.floor(cat.stride), GAP_UNDER_FEET[cat.direction] ?? 3);
+  }
+
+  // Runs there and slows down in time to stop on the spot.
   function runTo(x, ground, seconds, speed) {
     const dx = x - cat.x;
-    const dy = ground - cat.ground;
-    const distance = Math.hypot(dx, dy);
-    if (distance < 2) return true;
-    const step = Math.min(distance, speed * seconds);
-    cat.x += (dx / distance) * step;
-    cat.ground += (dy / distance) * step;
-    if (Math.abs(dx) > 2) cat.facing = sideName(dx);
-    show(directionOf(dx, dy));
+    const dg = ground - cat.ground;
+    const distance = Math.hypot(dx, dg);
+    const isMoving = Math.hypot(cat.vx, cat.vg) > 14;
+    if (distance < 4 && !isMoving) {
+      cat.vx = cat.vg = 0;
+      return true;
+    }
+    const want = Math.min(speed, Math.sqrt(2 * SLOW_DOWN * 0.7 * distance)) / (distance || 1);
+    steer(dx * want, dg * want, seconds);
+    showRun(seconds);
     return false;
   }
 
@@ -242,24 +308,25 @@ function createBallGame(layer, host) {
     }
     const low = ball.z < 8 && Math.abs(ball.vz) < 90;
     const soon = ballAfter(POUNCE_SECONDS);
-    if (low && Math.abs(soon.x - cat.x) < 36 && Math.abs(soon.ground - cat.ground) < 14) {
+    if (low && Math.abs(soon.x - cat.x) < 40 && Math.abs(soon.ground - cat.ground) < 14) {
       cat.facing = sideName(ball.x - cat.x);
-      setStage("crouch", 0.16);
+      setStage("crouch", 0.3);
       return;
     }
-    // Run to the side of the place where it is coming down.
-    const fall = low ? POUNCE_SECONDS : (ball.vz + Math.sqrt(ball.vz ** 2 + 2 * GRAVITY * ball.z)) / GRAVITY;
+    // Run to the side of the place where it is coming down, or where it is rolling to.
+    const away = Math.hypot(ball.x - cat.x, ball.ground - cat.ground);
+    const fall = low ? clamp(away / TOP_SPEED, POUNCE_SECONDS, 1.2) : (ball.vz + Math.sqrt(ball.vz ** 2 + 2 * GRAVITY * ball.z)) / GRAVITY;
     const landing = ballAfter(fall);
     let side = landing.x > cat.x ? 1 : -1;
     if (landing.x - side * 18 !== insideX(landing.x - side * 18)) side = -side;
-    if (runTo(landing.x - side * 18, landing.ground, seconds, runSpeed())) show(`crouch${sideName(ball.x - cat.x)}`);
+    if (runTo(landing.x - side * 18, landing.ground, seconds, TOP_SPEED)) pose(`crouch${sideName(ball.x - cat.x)}`);
   }
 
   function carry(seconds) {
     const spot = host.callSpot() ?? thrownFrom;
     const goal = { x: insideX(spot.x), ground: insideGround(spot.y + CAT_HALF) };
     const isClose = Math.hypot(goal.x - cat.x, goal.ground - cat.ground) < COME_CLOSE;
-    if (isClose || stageLeft <= 0 || runTo(goal.x, goal.ground, seconds, runSpeed() * 0.75)) {
+    if (isClose || stageLeft <= 0 || runTo(goal.x, goal.ground, seconds, TROT_SPEED)) {
       // She puts it down in front of her.
       ball.held = false;
       ball.vx = (cat.facing === "E" ? 1 : -1) * (cat.x < 40 || cat.x > window.innerWidth - 40 ? -90 : 30);
@@ -272,7 +339,7 @@ function createBallGame(layer, host) {
     const follow = 1 - Math.exp(-26 * seconds);
     ball.x = mix(ball.x, cat.x + side * 15, follow);
     ball.ground = mix(ball.ground, cat.ground + (direction === "S" ? 2 : 0), follow);
-    ball.z = mix(ball.z, direction.startsWith("N") ? 13 : 4 + (Math.floor(cat.clock * 10) % 2), follow);
+    ball.z = mix(ball.z, direction.startsWith("N") ? 13 : 4 + (Math.floor(cat.stride) % 2), follow);
   }
 
   function moveCat(seconds) {
@@ -280,44 +347,63 @@ function createBallGame(layer, host) {
     stageLeft -= seconds;
     if (cat.jump) {
       const isReaching = cat.jump.kind === "leap" && !cat.jump.hit;
-      show((isReaching ? "leap" : cat.vz > 0 ? "" : "pounce") + cat.facing, 0);
+      pose((isReaching ? "leap" : cat.vz > 0 ? "" : "pounce") + cat.facing, 0);
       return;
     }
     const done = stageLeft <= 0;
     switch (stage) {
       case "notice":
-        show("alert");
+        steer(0, 0, seconds);
+        pose("alert");
         if (done) setStage("chase");
         break;
       case "chase":
         chasedFor += seconds;
         chase(seconds);
         break;
-      case "crouch":
-        show(`crouch${cat.facing}`);
-        if (done) takeOff(jumpAt("pounce", POUNCE_SECONDS));
+      case "crouch": {
+        // A little wiggle before the pounce.
+        steer(0, 0, seconds);
+        pose(`crouch${cat.facing}`);
+        wiggle = stageLeft < 0.2 ? Math.round(Math.sin(cat.clock * 50)) : 0;
+        if (!done) break;
+        wiggle = 0;
+        const jump = jumpAt("pounce", POUNCE_SECONDS);
+        // If it got away in the meantime she goes after it again.
+        if (Math.hypot(jump.vx, jump.vg) < FASTEST_JUMP && ball.z < 14) takeOff(jump);
+        else setStage("chase");
         break;
+      }
       case "land":
-        show(`crouch${cat.facing}`);
+        steer(0, 0, seconds);
+        pose(`crouch${cat.facing}`);
         if (done) setStage("chase");
         break;
       case "hold":
-        show("idle");
+        steer(0, 0, seconds);
+        pose("idle");
         if (!done) break;
-        setStage("carry", 5);
+        setStage("carry", 9);
         host.caught();
         break;
       case "carry":
         carry(seconds);
         break;
       default:
-        show("idle");
+        steer(0, 0, seconds);
+        if (Math.hypot(cat.vx, cat.vg) > 25) showRun(seconds);
+        else pose("idle");
     }
   }
 
   return {
     get active() {
       return stage !== null;
+    },
+
+    // Is she waiting for the next throw?
+    get waiting() {
+      return stage === "wait";
     },
 
     start(x, y) {
@@ -329,7 +415,8 @@ function createBallGame(layer, host) {
         nodes = { catShadow: shadow(22), ballShadow: shadow(12), ballNode, mark: ballNode.querySelector("rect") };
         layer.append(nodes.catShadow, nodes.ballShadow, ballNode);
       }
-      Object.assign(cat, { x, ground: insideGround(y + CAT_HALF), z: 0, jump: null, facing: "E" });
+      Object.assign(cat, { x, ground: insideGround(y + CAT_HALF), z: 0, vx: 0, vg: 0, jump: null, facing: "E" });
+      wiggle = 0;
       const side = x > window.innerWidth - 60 ? -1 : 1;
       Object.assign(ball, { x: x + side * 34, ground: cat.ground, z: 0, vx: 0, vg: 0, vz: 0, held: false });
       thrownFrom = { x, y };
@@ -337,19 +424,22 @@ function createBallGame(layer, host) {
       draw();
     },
 
-    // The ball comes down exactly where the visitor clicked.
+    // The ball bounces, rolls and comes to rest where the visitor clicked.
     throwTo(x, y) {
-      const landing = { x: clamp(x, BALL_RADIUS, window.innerWidth - BALL_RADIUS), ground: insideGround(y + BALL_RADIUS) };
-      const distance = Math.hypot(landing.x - ball.x, landing.ground - ball.ground);
-      const seconds = clamp(distance / 650, 0.45, 0.9);
+      const dx = clamp(x, BALL_RADIUS, window.innerWidth - BALL_RADIUS) - ball.x;
+      const dg = insideGround(y + BALL_RADIUS) - ball.ground;
+      const lift = clamp(230 + Math.hypot(dx, dg) * 0.4, 250, 520);
+      const reach = rollOut(ball.z, lift);
       thrownFrom = { x: cat.x, y: cat.ground - CAT_HALF };
+      wiggle = 0;
       ball.held = false;
-      ball.vx = (landing.x - ball.x) / seconds;
-      ball.vg = (landing.ground - ball.ground) / seconds;
-      ball.vz = (GRAVITY * seconds) / 2 - ball.z / seconds;
-      hits = 0;
+      ball.vx = dx / reach;
+      ball.vg = dg / reach;
+      ball.vz = lift;
+      gripFloor();
+      hitsLeft = 1 + Math.floor(Math.random() * 3);
       chasedFor = 0;
-      if (!cat.jump) setStage("notice", 0.25);
+      if (!cat.jump) setStage("notice", 0.4);
       else cat.jump.caught = false;
     },
 
@@ -878,7 +968,7 @@ function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME_URL } 
     }
 
     if (game.active) {
-      if (now < playDeadline) return;
+      if (!game.waiting || now < playDeadline) return;
       endPlay();
       say("Maybe later then...");
     }

@@ -506,7 +506,7 @@ export function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME
     }
 
     if (game.active) {
-      if (now < playDeadline) return;
+      if (!game.waiting || now < playDeadline) return;
       endPlay();
       say("Maybe later then...");
     }
