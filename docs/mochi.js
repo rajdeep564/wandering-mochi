@@ -43,6 +43,7 @@ function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME_URL } 
   const THROW_LIFT = 430;
   const THROW_SECONDS = 1.15;
   const MAX_STEP_SECONDS = 0.033;
+  const CONTROLS = "a, button, input, textarea, select, label, summary, [role='button'], [contenteditable='true']";
 
   const SPRITES = {
     idle: [[-3, -3]],
@@ -539,7 +540,7 @@ function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME_URL } 
       throwsLeft = PLAY_THROWS;
       playDeadline = performance.now() + PLAY_TIMEOUT_MS;
       showBall(clampX(x + 56), clampY(y));
-      say("Click anywhere to throw my ball!", 5000);
+      say("Click an empty spot to throw my ball!", 5000);
     },
     toggleSit() {
       closeMenu();
@@ -716,10 +717,15 @@ function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME_URL } 
   function onPress(event) {
     if (isMenuOpen) closeMenu();
     if (throwsLeft > 0) {
-      throwBall(event.clientX, event.clientY);
+      // Links, buttons and fields keep working while she plays.
+      if (!isControl(event)) throwBall(event.clientX, event.clientY);
       return;
     }
     followPointer(event);
+  }
+
+  function isControl(event) {
+    return event.composedPath().some((node) => node instanceof Element && node.matches(CONTROLS));
   }
 
   function isPet(event) {
@@ -739,22 +745,15 @@ function adoptMochi({ name = "Mochi", owner = "", photo = "", home = HOME_URL } 
     "pointerdown",
     (event) => {
       lastPointerType = event.pointerType;
-      if (event.pointerType !== "touch" && !isPet(event)) onPress(event);
+      if (event.pointerType !== "touch" && event.button === 0 && !isPet(event)) onPress(event);
     },
     { signal },
   );
 
-  // A throw should not also follow a link under the pointer.
   document.addEventListener(
     "click",
     (event) => {
-      if (isPet(event)) return;
-      const playing = throwsLeft > 0;
-      if (lastPointerType === "touch") onPress(event);
-      if (playing) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      if (lastPointerType === "touch" && !isPet(event)) onPress(event);
     },
     { capture: true, signal },
   );

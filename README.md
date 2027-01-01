@@ -24,7 +24,7 @@ useEffect(() => adoptMochi(), []);
 | --- | --- | --- |
 | The cat | `src/cat.js` | No dependencies. Pet, feed, play, sit and hide. Builds to `dist/` and `docs/mochi.js`. |
 | The crawler | `crawler/` | MochiBot. Visits guests, leaves reviews and finds invited neighbours. |
-| The diary | `docs/index.html` | A static site showing her map and travels. |
+| The diary | `docs/index.html` | A static site: her sunny room (`room.js`), her souvenirs and how to adopt her (`site.js`). |
 | Badges | `docs/badges/` | One live SVG card per visited site. |
 
 There is no server or database. A GitHub Action walks once a day and commits the results, so the
