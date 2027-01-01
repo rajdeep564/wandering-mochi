@@ -90,4 +90,5 @@ npm run walk
 ## Credits
 
 Movement and sprites are adapted from [oneko.js](https://github.com/adryd325/oneko.js) by adryd,
-under the MIT License. Wandering Mochi is also MIT licensed.
+under the MIT License. The website scrolls with [Lenis](https://github.com/darkroomengineering/lenis),
+also MIT. Wandering Mochi is MIT licensed too.

@@ -1,4 +1,4 @@
-// Wandering Mochi website: copy buttons and the souvenir shelf. Plain JS, no dependencies.
+// Wandering Mochi website: smooth scrolling, copy buttons and the souvenir shelf. Plain JS.
 // Everything that comes from the crawled diary is inserted with textContent.
 (() => {
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -14,6 +14,21 @@
     "a leaf": [11, [["#3f6b3a", "M8 0h2v1h-2zM5 1h2v1h-2zM9 1h1v1h-1zM3 2h2v1h-2zM9 2h1v1h-1zM2 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM8 4h1v1h-1zM1 5h1v1h-1zM8 5h1v1h-1zM0 6h1v1h-1zM7 6h1v1h-1zM0 7h1v1h-1zM6 7h1v1h-1zM0 8h2v1h-2zM4 8h2v1h-2zM0 9h1v1h-1zM2 9h2v1h-2zM0 10h1v1h-1z"], ["#68994f", "M7 1h2v1h-2zM5 2h2v1h-2zM8 2h1v1h-1zM3 3h3v1h-3zM7 3h1v1h-1zM2 4h3v1h-3zM6 4h2v1h-2zM2 5h2v1h-2zM5 5h3v1h-3zM1 6h2v1h-2zM4 6h3v1h-3zM1 7h1v1h-1zM3 7h3v1h-3zM2 8h2v1h-2z"], ["#9cc46e", "M7 2h1v1h-1zM6 3h1v1h-1zM5 4h1v1h-1zM4 5h1v1h-1zM3 6h1v1h-1zM2 7h1v1h-1z"]]],
     "a friendly bug": [11, [["#1d2925", "M2 0h1v1h-1zM7 0h1v1h-1zM3 1h1v1h-1zM6 1h1v1h-1zM3 2h4v1h-4zM2 3h1v1h-1zM4 3h2v1h-2zM7 3h1v1h-1zM4 4h2v1h-2zM2 5h1v1h-1zM4 5h2v1h-2zM4 6h2v1h-2zM7 6h1v1h-1zM1 7h1v1h-1zM4 7h2v1h-2zM4 8h2v1h-2zM8 8h1v1h-1zM2 9h1v1h-1zM4 9h2v1h-2zM4 10h2v1h-2z"], ["#f3ead2", "M3 3h1v1h-1zM6 3h1v1h-1z"], ["#c63d2b", "M1 4h3v1h-3zM6 4h3v1h-3zM0 5h2v1h-2zM3 5h1v1h-1zM6 5h4v1h-4zM0 6h4v1h-4zM6 6h1v1h-1zM8 6h2v1h-2zM0 7h1v1h-1zM2 7h2v1h-2zM6 7h4v1h-4zM0 8h4v1h-4zM6 8h2v1h-2zM9 8h1v1h-1zM1 9h1v1h-1zM3 9h1v1h-1zM6 9h3v1h-3zM2 10h2v1h-2zM6 10h2v1h-2z"]]],
   };
+
+  // Smooths the mouse wheel and menu links. Touch stays native. Lenis respects reduced motion.
+  const lenis = new Lenis({ autoRaf: true });
+
+  // Lenis's own link handling lets the browser jump first, which flashes. Keyboard visitors keep
+  // the browser's jump, because it also moves their focus.
+  document.addEventListener("click", (event) => {
+    const isPlainClick = event.detail > 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+    const hash = isPlainClick && event.target.closest('a[href^="#"]')?.getAttribute("href");
+    const target = hash && document.getElementById(hash.slice(1));
+    if (!target) return;
+    event.preventDefault();
+    if (hash !== location.hash) history.pushState(null, "", hash);
+    lenis.scrollTo(target);
+  });
 
   /* ---------- Copy buttons ---------- */
 
